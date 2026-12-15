@@ -16,6 +16,7 @@ jobs:
     permissions:
       contents: write
       packages: write
+      pull-requests: read
 
     steps:
       - name: Checkout
@@ -25,22 +26,43 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           ref: master
 
-      - name: Read current version
-        id: read_version
-        run: |
-          VERSION=$(grep -oP '(?<=<Version>)[^<]+' PeriodicIpCheck/PeriodicIpCheck.csproj)
-          echo "current_version=$VERSION" >> "$GITHUB_OUTPUT"
-
-      - name: Bump patch version
+      - name: Select release version
         id: bump_version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          CURRENT="${{ steps.read_version.outputs.current_version }}"
-          IFS='.' read -r -a parts <<< "$CURRENT"
-          MAJOR="${parts[0]}"
-          MINOR="${parts[1]}"
-          PATCH="${parts[2]}"
-          NEW_PATCH=$((PATCH + 1))
-          NEW_VERSION="$MAJOR.$MINOR.$NEW_PATCH"
+          CURRENT_VERSION=$(grep -oP '(?<=<Version>)[^<]+' PeriodicIpCheck/PeriodicIpCheck.csproj)
+          PR_TITLE=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" --jq '.[0].title // ""')
+
+          if [[ "$PR_TITLE" == *"[version:"* ]]; then
+            if [[ "$PR_TITLE" =~ \[version:([0-9]+\.[0-9]+\.[0-9]+)\] ]]; then
+              NEW_VERSION="${BASH_REMATCH[1]}"
+            else
+              echo "Invalid version marker in PR title. Use [version:MAJOR.MINOR.PATCH]."
+              exit 1
+            fi
+
+            LATEST_VERSION=$(printf '%s\n' "$CURRENT_VERSION" "$NEW_VERSION" | sort -V | tail -n 1)
+            if [[ "$LATEST_VERSION" != "$NEW_VERSION" || "$NEW_VERSION" == "$CURRENT_VERSION" ]]; then
+              echo "Requested version $NEW_VERSION must be greater than current version $CURRENT_VERSION."
+              exit 1
+            fi
+          else
+            IFS='.' read -r -a parts <<< "$CURRENT_VERSION"
+            MAJOR="${parts[0]}"
+            MINOR="${parts[1]}"
+            PATCH="${parts[2]}"
+            NEW_PATCH=$((PATCH + 1))
+            NEW_VERSION="$MAJOR.$MINOR.$NEW_PATCH"
+          fi
+
+          REMOTE_TAG=$(git ls-remote --tags origin "refs/tags/v$NEW_VERSION")
+          if [[ -n "$REMOTE_TAG" ]]; then
+            echo "Release tag v$NEW_VERSION already exists."
+            exit 1
+          fi
+
+          echo "Selected release version: $NEW_VERSION"
           echo "new_version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Update version in csproj
