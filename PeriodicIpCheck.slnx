@@ -1,7 +1,9 @@
 <Solution>
   <Folder Name="/Solution Items/">
+    <File Path=".github/workflows/build.yaml" />
     <File Path=".github/workflows/nuget_update.yml" />
     <File Path=".github/workflows/release.yml" />
   </Folder>
+  <Project Path="PeriodicIpCheck.Tests/PeriodicIpCheck.Tests.csproj" />
   <Project Path="PeriodicIpCheck/PeriodicIpCheck.csproj" />
 </Solution>
